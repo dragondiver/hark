@@ -31,7 +31,7 @@ RATE = 16000
 LOGGER = logging.getLogger("wyoming_hark")
 STATUS_INTERVAL_SECONDS = 60.0
 QUIET_PEAK_DBFS = -50.0
-VERSION = "0.5.0-alpha"
+VERSION = "0.6.0-alpha"
 # Near-misses this close to the threshold are logged at INFO (and saved as debug clips).
 NEAR_MISS_LOG_MARGIN = 2.0
 
@@ -72,20 +72,24 @@ class HarkWyomingState:
             name="Pio Borgelt / Hark Contributors",
             url="https://github.com/pioborgelt/hark",
         )
-        models = [
-            WakeModel(
-                name=p.name,
-                # Home Assistant shows the description as the wake word name; keep it short.
-                # The IPA pronunciation is logged at enrollment instead.
-                description=f"{p.phrase} ({p.language.upper()})",
-                phrase=p.phrase,
-                attribution=attribution,
-                installed=True,
-                languages=[p.language],
-                version=VERSION,
+        models = []
+        for p in self.phrases.values():
+            explicit_lang = getattr(p, "explicit_language", True)
+            desc = f"{p.phrase} ({p.language.upper()})" if explicit_lang else p.phrase
+            langs = [p.language] if explicit_lang else list(SUPPORTED_LANGUAGES)
+            models.append(
+                WakeModel(
+                    name=p.name,
+                    # Home Assistant shows the description as the wake word name; keep it short.
+                    # Untagged multilingual phrases show cleanly without a misleading "(EN)" suffix.
+                    description=desc,
+                    phrase=p.phrase,
+                    attribution=attribution,
+                    installed=True,
+                    languages=langs,
+                    version=VERSION,
+                )
             )
-            for p in self.phrases.values()
-        ]
         return Info(
             wake=[
                 WakeProgram(
@@ -267,7 +271,10 @@ class HarkEventHandler(AsyncEventHandler):
             self.stream = self.state.engine.create_stream(**stream_kwargs)
             LOGGER.info(
                 "Audio stream started, listening for: %s",
-                ", ".join(f'"{t.phrase}" ({t.language})' for t in targets),
+                ", ".join(
+                    f'"{t.phrase}" ({t.language})' if getattr(t, "explicit_language", True) else f'"{t.phrase}"'
+                    for t in targets
+                ),
             )
         return self.stream
 
@@ -434,14 +441,28 @@ def enroll_phrases(
         extra_kw["v_weight_override"] = v_weight_override
     for spec in specs:
         try:
+            explicit_lang = ":" in spec
             phrase, lang = parse_phrase_spec(spec, default_language=default_language)
-            target = engine.enroll(
-                phrase=phrase,
-                language=lang,
-                sensitivity=sensitivity,
-                threshold_override=threshold_override,
-                **extra_kw,
-            )
+            enroll_kw = dict(extra_kw)
+            if not explicit_lang:
+                enroll_kw["explicit_language"] = False
+            try:
+                target = engine.enroll(
+                    phrase=phrase,
+                    language=lang,
+                    sensitivity=sensitivity,
+                    threshold_override=threshold_override,
+                    **enroll_kw,
+                )
+            except TypeError:
+                enroll_kw.pop("explicit_language", None)
+                target = engine.enroll(
+                    phrase=phrase,
+                    language=lang,
+                    sensitivity=sensitivity,
+                    threshold_override=threshold_override,
+                    **enroll_kw,
+                )
         except (KeyError, ValueError) as exc:
             LOGGER.error('Skipping wake phrase "%s": %s', spec, exc)
             continue
@@ -449,6 +470,13 @@ def enroll_phrases(
             LOGGER.warning('Skipping duplicate wake phrase "%s" (%s)', spec, target.name)
             continue
         enrolled[target.name] = target
+        LOGGER.info(
+            'Compiled wake phrase "%s" -> slug=%s (s1_th=%.2f, combined_th=%.2f)',
+            target.phrase,
+            target.name,
+            getattr(target, "s1_threshold", 0.0),
+            getattr(target, "combined_threshold", 0.0),
+        )
     return list(enrolled.values())
 
 
@@ -555,11 +583,21 @@ async def async_main(argv: list[str] | None = None) -> None:
     engine: Any
     v5_dir = None
     if args.v5_release or (not args.stage1 and not args.stage2):
-        from .v5_runtime import HarkV5Engine, resolve_v5_release_dir
+        from .v5_runtime import HarkV5Engine, resolve_v5_release_dir, verify_v5_release_dir
 
         v5_dir = resolve_v5_release_dir(args.v5_release, cache_dir=args.cache_dir, esp_profile=args.esp_profile)
-        LOGGER.info("Starting Zero-PyTorch Hark v0.5 Pure-ONNX INT8 engine from %s (esp=%s)", v5_dir, args.esp_profile)
+        bad_sha = verify_v5_release_dir(v5_dir, esp_profile=args.esp_profile)
+        sha_status = "SHA256 verified" if not bad_sha else f"custom/unpinned ({', '.join(bad_sha)})"
         engine = HarkV5Engine(v5_dir, esp_profile=args.esp_profile, verifier_threads=args.threads)
+        hark_ver = str(engine.manifest.get("hark_version", VERSION))
+        LOGGER.info(
+            "Starting Zero-PyTorch Hark v%s Pure-ONNX INT8 engine from %s (esp=%s, foils=%s, %s)",
+            hark_ver,
+            v5_dir,
+            engine.esp_profile,
+            engine.foil_version,
+            sha_status,
+        )
 
     if v5_dir is None:
         from .streaming import HarkEngine  # legacy v0.4 checkpoints (needs torch)

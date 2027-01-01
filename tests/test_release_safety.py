@@ -166,6 +166,16 @@ def test_wake_word_names_shown_in_home_assistant_are_short():
         ("okay_jarvis_en", "Okay Jarvis (EN)", "Okay Jarvis"),
         ("okay_haus_de", "Okay Haus (DE)", "Okay Haus"),
     ]
+    from hark import wyoming_server
+
+    assert wyoming_server.VERSION == "0.6.0-alpha"
+    # Untagged multilingual phrases omit the misleading "(EN)" suffix in Home Assistant
+    from types import SimpleNamespace
+
+    untagged = SimpleNamespace(name="elektra_en", phrase="Elektra", language="en", explicit_language=False)
+    u_models = HarkWyomingState(engine, [untagged]).build_info().wake[0].models
+    assert u_models[0].description == "Elektra"
+    assert "de" in u_models[0].languages and "en" in u_models[0].languages
 
 
 def test_phrase_specs_reject_nonsense_and_unknown_languages():

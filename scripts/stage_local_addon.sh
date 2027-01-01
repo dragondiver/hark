@@ -12,7 +12,7 @@
 set -euo pipefail
 
 out="${1:?usage: $0 OUT_DIR [MODELS_DIR]}"
-models="${2:-artifacts/hark-v5-release}"
+models="${2:-artifacts/hark-v6-release}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 v5_files=(manifest.json hark_v5_stage2_audio_int8.onnx hark_v5_stage2_text.onnx)
@@ -30,7 +30,9 @@ cp -r "$root/hark_addon/." "$out/hark_addon/"
 # Local staging must build the Dockerfile locally instead of pulling a remote GHCR image!
 sed -i '/^image:/d' "$out/hark_addon/config.yaml"
 for name in "${v5_files[@]}"; do cp "$models/$name" "$out/hark_addon/local/models/"; done
-"$root/.venv/bin/python" -m pip wheel --quiet --no-deps --wheel-dir "$out/hark_addon/local/wheels" "$root"
+py="${PYTHON:-$root/.venv/bin/python}"
+[[ -x "$py" ]] || py="$(command -v python3)"
+"$py" -m pip wheel --quiet --no-deps --wheel-dir "$out/hark_addon/local/wheels" "$root"
 
 git -C "$out" init --quiet --initial-branch=main
 git -C "$out" add -A

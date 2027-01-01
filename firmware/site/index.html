@@ -91,10 +91,10 @@
   <div class="card install">
     <strong>Install over USB (once)</strong>
     <ol>
-      <li>Connect the <span class="dev-name">Voice PE</span> to your computer with a USB-C <em>data</em> cable.</li>
+      <li>Connect the <span class="dev-name">Voice PE</span> to your computer with a USB-C <em>data</em> cable<span data-device="respeaker-lite" hidden> (use the USB-C port on the small <strong>XIAO ESP32-S3</strong> board, not the main carrier board)</span>.</li>
       <li>Open this page in Chrome or Edge on Windows, macOS or Linux (not a phone).</li>
-      <li>Click the button, pick the device in the port list and follow the prompts.
-        Flashing over USB wipes the device, so it will ask for your Wi-Fi at the end.</li>
+      <li>Click the button, select <strong>USB JTAG/serial debug unit</strong> in the port list, and follow the prompts.
+        Flashing over USB wipes the device, so enter your Wi-Fi at the end and click <strong>Skip</strong> when it offers to add the device right away.</li>
     </ol>
     <esp-web-install-button id="installer" manifest="voice-pe/manifest.json">
       <button slot="activate">Install Hark firmware</button>

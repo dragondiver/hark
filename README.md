@@ -7,23 +7,25 @@
 
 **Zero shot wake word engine for your voice assistants. Type your word, Done!**
 
-I originally built Hark for my own voice assistant, PAI. Its old wake-word engine (sherpa-onnx) is solid in English but basically deaf to "Okay PAI" in German, and every alternative wanted me to either record myself 50 times or burn two hours of Colab per word. Somehow that "quick weekend fix" turned into 230+ training runs, so I figured I might as well open-source it.
+I originally built Hark for my own voice assistant, PAI. Its old wake-word engine (sherpa-onnx) is solid in English but basically deaf to "Okay PAI" in German, and every alternative wanted me to either record myself 50 times or burn two hours of Colab per word. Somehow that "quick weekend fix" turned into 230+ training runs, so I figured I might as well open source it.
 
 You can try it right now in your browser: **[Live Demo](https://pioborgelt.github.io/hark/)**
 
-> **Alpha Preview (v0.5.0-alpha).** Supports 8 languages (German, English, Swedish, French, Spanish, Italian, Dutch, Polish) and runs on Linux x86_64 and ARM64 (Raspberry Pi 4/5, N100, mini PCs).
+> **Alpha Preview (v0.6.0-alpha).** Supports 8 languages (German, English, Swedish, French, Spanish, Italian, Dutch, Polish) and runs on Linux x86_64 and ARM64 (Raspberry Pi 4/5, N100, mini PCs).
 
-## What's new in v0.5
+## What's new in v0.6
 
-Honestly, v0.5's recognition is stupidly good. I've been trying this in my personal setup for 3 days now and I'm really happy to release it now. 
+In v0.5 I joked "count your days porcupine". In v0.6, zero-shot Hark actually beats Picovoice Porcupine v4 on their own benchmarks :)
 
-**- Dropped PyTorch at runtime:** runs purely on ONNX Runtime INT8 + NumPy (~150 MB RAM instead of ~390 MB, ~40 MB of weights instead of ~108 MB, ~300 MB image instead of ~1.5 GB).
+**+ Beats Porcupine v4:** 98.05% average zero-shot on the 24h Picovoice benchmark vs Porcupine v4's **97.30%** (which trains a dedicated model per phrase).
 
-**+ Big jump in accuracy:** **98.5%** average on OpenVoiceOS's Home Assistant wake words and **94.4%** on the 24h Picovoice benchmark at 10 dB noise (up from 87.7%).
+**+ Huge leap on single words & music:** single-word recall jumped +15 to +21 pp across clean, 3 m reverb, +5 dB and 0 dB music, with 0.000 FA/h on full-range room music + rap/vocals and -98% fewer false triggers when someone just says "okay" (50 -> 1 FA).
 
-**+ ESP32-S3 Split Mode (0% idle Wi-Fi):** Hark's 543 KB INT8 Stage 1 now runs right on a Voice PE or ReSpeaker Lite, bursting audio over Wi-Fi only on a candidate hit (~150–250 ms activation latency), with automatic Wi-Fi phrase sync from the Home Assistant app.
+**+ Smarter compound rejection:** new vowel-free, compound-contrastive foils stop words like *Elektriker* or *Elektronik* from firing "Elektra" (0/20 false alarms vs 14/20 in v0.5) and *Stoppuhr* from firing "Stopp" (0/12).
 
-**+ 100% Apache-2.0 open weights**
+**+ 2x faster Stage 2 & drop-in ESP32 compatibility:** Pure-ONNX INT8 Stage 2 runs in 27.7 ms median on 2 CPU threads (down from 56.4 ms) at 30.1 MB total. Stage 1 is identical to v0.5, so existing `firmware-hark5` Voice PE and ReSpeaker Lite satellites work immediately with zero reflashing.
+
+Special thanks to [Florian Huber](https://fhuber.com/en/blog/kuechen-display-hey-elektra/) for the "Elektra" real-world stress test that pushed v0.6's single-word and compound-rejection work.
 
 ## Getting started
 
@@ -41,10 +43,10 @@ Hark only handles the wake word. For a full Home Assistant voice setup you still
 
 ### Home Assistant OS
 
-1. Settings > Apps > Install app > three-dot menu > **Repositories** > add https://github.com/pioborgelt/hark.
-2. Search for **Hark Wake Word**, install it, add your phrases on the Configuration tab (e.g. "Hallo Kühlschrank", "Hey Jarvis", "Hej Hem"), save and start.
-3. Settings > Devices & services > click **Add** on the discovered Hark Wake Word.
-4. Settings > Voice assistants > your assistant > three-dot menu > **Add streaming wake word** > pick hark and your phrase.
+1. Settings > Apps > Install app > three-dot menu > **Repositories** > **Add** > `https://github.com/pioborgelt/hark` > **Add**.
+2. Search for **Hark Wake Word**, install it, add your phrases on the Configuration tab (click **Add**, type your Wake Word (e.g. Hey Jarvis), press Enter, click the **Options Save** button), then click **Start** on the Info tab.
+3. Settings > Devices & services > click **Add** on the discovered **Hark Wake Word** (search Wyoming if Discovered is crowded).
+4. Settings > Voice assistants > click your assistant > three-dot menu **inside the edit dialog** > **Add streaming wake word** > scroll down, pick hark and your phrase, click **Update**.
 
 If menu names differ or something is unclear, please [open an issue](https://github.com/pioborgelt/hark/issues/new), I try to keep it as accessible as possible!
 
@@ -60,7 +62,7 @@ docker run -d --name wyoming-hark --restart unless-stopped \
   ghcr.io/pioborgelt/hark:alpha
 ```
 
-Downloads ~40 MB of ONNX weights into hark-data on first start (or use `docker compose up -d`). Add it in Home Assistant under Settings > Devices & services > Add integration > **Wyoming Protocol** (host IP, port 10400), then pick it in your assistant.
+Downloads ~38 MB of ONNX weights into hark-data on first start (or use `docker compose up -d`). Add it in Home Assistant under Settings > Devices & services > Add integration > **Wyoming Protocol** (host IP, port 10400), then pick it in your assistant.
 
 ### Python
 
@@ -89,40 +91,39 @@ for hit in stream.push(audio_float32_16khz):
     print("Triggered:", hit["phrase"])
 ```
 
-A word on picking phrases: three or four syllables with clear consonants ("Hey Jarvis", "Hallo Computer", "Smart Mirror") work a lot better than tiny words like "Ey" or "Yo". Unless you enjoy talking to your toaster by accident.
+A word on picking phrases: multi-word phrases ("Hey Jarvis", "Hallo Computer", "Smart Mirror") and clear 2–3 syllable single words ("Elektra", "Computer", "Alexa", "Jarvis") both work great in v0.6. Just skip tiny one-syllable words like "Ey" or "Yo", unless you enjoy talking to your toaster by accident.
 
 ## Languages
 
-Hark v0.5 was trained on 8 languages: **German, English, Swedish, French, Spanish, Italian, Dutch and Polish**.
+Hark v0.6 was trained on 8 languages: **German, English, Swedish, French, Spanish, Italian, Dutch and Polish**.
 
 You don't have to pick a language anywhere, just type your phrase (and you can mix languages at the same time). Umlauts, accents and made-up names work fine too. Other Latin-alphabet languages might even half-work by accident, though I haven't tested them, and non-Latin scripts aren't supported yet.
 
 ## Show us the graphs!
 
-Every Hark number here is zero-shot. I typed the phrase in and streamed 10 to 28 hours of speech, music and noise through it without ever resetting the state.
-
-### Home Assistant wake words (OpenVoiceOS benchmark)
-
-The wild part: on OpenVoiceOS's streaming benchmark, zero-shot Hark v0.5 beats Open Home Foundation's own microWakeWord v2 and their two-stage microWakeWord + Parakeet 110M stack on all three phrases, even though those models were specifically trained for each phrase and Hark only saw the text.
-
-![OpenVoiceOS Streaming Benchmark](docs/charts/ovos_ohf_bench_v5.png)
+Every Hark number here is zero-shot. I typed the phrase in and streamed 10 to 24 hours of speech, music and noise through it without ever resetting the state.
 
 ### Picovoice 24-hour benchmark (10 dB noise)
 
-Six words, 24 hours of real noise at 10 dB SNR each, compared at <= 0.1 false alarms per hour. Hark v0.5 hits **94.4%**. Count your days porcupine ;)
+Six words, 24 hours of real noise at 10 dB SNR each, compared at <= 0.1 false alarms per hour. Hark v0.6 hits **98.05%** (**97.47%** at 80 ms), beating Porcupine v4 (**97.30%**) even though Porcupine trains a separate model for every phrase and Hark only sees the text.
 
-![24h Wake-Word Benchmark at 10 dB Noise](docs/charts/wwb_10db_pareto_v5.png)
+![24h Wake-Word Benchmark at 10 dB Noise](docs/charts/wwb_10db_pareto_v6.png)
 
-### The test I actually built it for: "Okay PAI"
+![Per-Keyword Hit Rate in 10 dB Noise](docs/charts/wwb_words_10db_v6.png)
 
-28 hours of real English speech, German podcasts and music as negatives, tested clean, in reverberant rooms and over loud music (fair warning: the positives here are synthetic voices, while the two benchmarks above use real people).
+### Real-room stuff: single words, music and "just saying okay"
 
-<p align="center">
-  <img src="docs/charts/pai_bench_de_pareto_v5.png" width="49%" alt="German Benchmark" />
-  <img src="docs/charts/pai_bench_en_pareto_v5.png" width="49%" alt="English Benchmark" />
-</p>
+A test set for the things that actually broke in my room: single words in reverb and loud music, German words like *Elektriker* trying to set off "Elektra", people just saying "okay" or "hey", and almost 6 hours of music and rap. Everything runs on the default balanced preset with no per-word tuning.
 
-All the tables, per-word numbers, quiet/whisper stress tests, and the 8-language Common Voice + Reels tests are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+![Hark v0.6 Everyday-Gate v2](docs/charts/everyday_gate_v6.png)
+
+### Home Assistant wake words (OpenVoiceOS benchmark)
+
+On OpenVoiceOS's streaming benchmark, zero-shot Hark v0.6 hits **95.6%** (`h208`) / **95.1%** (`h144`), beating Open Home Foundation's microWakeWord + Parakeet 110M stack (**73.6%**) even though their models were trained specifically for those three phrases.
+
+![OpenVoiceOS Streaming Benchmark](docs/charts/ovos_ohf_bench_v6.png)
+
+All the tables, per-word numbers, quiet/whisper tests and 8-language Common Voice + Reels numbers are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## How it works
 
@@ -132,14 +133,14 @@ So Hark splits the job into two models (details in [docs/ARCHITECTURE.md](docs/A
 
 1. Your phrase goes straight in as plain text. On startup, a small ONNX text encoder turns your phrase into a tiny ~1.5 KB Z-calibrated fingerprint and automatically invents 8 look-alike decoys for it.
 2. The first model (~543 KB quantized INT8) runs all the time — either in pure NumPy on your server or directly on an ESP32-S3 satellite in Split Mode. It's tiny enough that it barely moves your CPU meter, while the second model stays asleep.
-3. When the first model thinks it heard your phrase, Hark waits just ~0.1 seconds and wakes up the second model (a 25.8 MB INT8 ONNX Whisper-base verifier) to look at the last 2 seconds of audio and compare your phrase against those 8 look-alikes.
+3. When the first model thinks it heard your phrase, Hark waits just ~0.08 seconds and wakes up the second model (a 26.6 MB INT8 ONNX Whisper-base verifier, ~27.7 ms median on 2 CPU threads) to look at the last 2 seconds of audio and compare your phrase against those 8 look-alikes.
 
 ## Alpha heads-up and feedback
 
-This is still an early alpha. Also, I'm an 18-year-old building this in my free time, mostly to learn along the way, so keep your expectations relaxed: this isn't Porcupine (for now...).
+This is still an early alpha. Also, I'm an 18-year-old building this in my free time, mostly to learn along the way, so keep your expectations relaxed.
 
-It runs on your Home Assistant server or Pi, like openWakeWord does. If a phrase feels deaf, or it goes off whenever your washing machine beeps, have a look at the logs (Hark logs close near-misses its second stage rejects) and [open an issue](https://github.com/pioborgelt/hark/issues/new) with your phrase, the language and your mic setup.
+It runs on your Home Assistant server or Pi, like openWakeWord does. If a phrase feels deaf, or it goes off whenever your washing machine beeps, have a look at the logs and [open an issue](https://github.com/pioborgelt/hark/issues/new) with your phrase, the language and your mic setup.
 
 ## License
 
-The code is [MIT](LICENSE). The v0.5 model weights ([on Hugging Face](https://huggingface.co/Pioborgelt/hark)) are **Apache-2.0**, trained exclusively on permissive open speech and noise datasets (Common Voice, VoxPopuli, NST, LibriSpeech, MLS, MUSAN) plus open-license synthetic voices (Kokoro-82M and permissive Piper checkpoints — zero Gemini TTS, zero non-commercial data). See [NOTICE](NOTICE) for full attribution.
+The code is [MIT](LICENSE). The v0.6 model weights ([on Hugging Face](https://huggingface.co/Pioborgelt/hark)) are **Apache-2.0**, trained exclusively on permissive open speech and noise datasets plus open-license synthetic voices. See [NOTICE](NOTICE) for full attribution.

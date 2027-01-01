@@ -33,6 +33,7 @@ from typing import Callable, Sequence
 import numpy as np
 
 from .phrases import slugify_phrase
+from .v6_foils import generate_char_foils_v6
 
 try:
     import onnxruntime as ort
@@ -78,23 +79,71 @@ V5_SENSITIVITY_PRESETS: dict[str, dict[str, float]] = {
     },
 }
 
+# Global Hark v0.6 operating points (Round 238 Pure-ONNX INT8, zero post-hoc heuristics).
+# Calibrated jointly across three independent benchmarks at 80 ms real-time streaming:
+#   - Picovoice WWB 24h @ 10 dB DEMAND (strict -0.30/0.50/2.75: 91.40 % @ 0.0335 FA/h)
+#   - OVOS Track A 10h (balanced -0.60/0.50/1.75: 89.92 % @ 0.067 FA/h on h144)
+#   - Everyday-Gate v2 (balanced 1.75/2.00: 1/112 'Nur Okay' FA, 0.000 FA/h Music+Rap,
+#     87.0-88.3 % 4-cond single words, 21.4 % compounds [0/20 Elektra, 0/12 Stopp],
+#     97.5 % PAI Clean & Quiet -40 dB)
+V6_SENSITIVITY_PRESETS: dict[str, dict[str, float]] = {
+    "strict": {
+        "s1_threshold": -0.30,
+        "v_weight": 0.50,
+        "combined_threshold": 2.50,
+        "short_phrase_bonus": 0.25,
+    },
+    "balanced": {
+        "s1_threshold": -0.60,
+        "v_weight": 0.50,
+        "combined_threshold": 1.75,
+        "short_phrase_bonus": 0.25,
+    },
+    "sensitive": {
+        "s1_threshold": -0.90,
+        "v_weight": 0.50,
+        "combined_threshold": 1.00,
+        "short_phrase_bonus": 0.25,
+    },
+}
+
+
+def presets_for_manifest(manifest: dict | None) -> dict[str, dict[str, float]]:
+    """Return `V6_SENSITIVITY_PRESETS` for Hark v0.6 manifests and `V5_SENSITIVITY_PRESETS` otherwise."""
+    if not manifest:
+        return V5_SENSITIVITY_PRESETS
+    foil_v = str(manifest.get("foil_version", manifest.get("stage2", {}).get("foil_version", "v5")))
+    hark_v = str(manifest.get("hark_version", ""))
+    if foil_v == "v6" or hark_v.startswith("0.6"):
+        return V6_SENSITIVITY_PRESETS
+    return V5_SENSITIVITY_PRESETS
+
 
 def resolve_v5_sensitivity(
     sensitivity: str | float = "balanced",
     threshold_override: float | None = None,
+    presets: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, float]:
-    if isinstance(sensitivity, str) and sensitivity in V5_SENSITIVITY_PRESETS:
-        cfg = dict(V5_SENSITIVITY_PRESETS[sensitivity])
+    table = V5_SENSITIVITY_PRESETS if presets is None else presets
+    if isinstance(sensitivity, str) and sensitivity in table:
+        cfg = dict(table[sensitivity])
     else:
         # 0.0 = strict, 0.5 = balanced, 1.0 = sensitive; piecewise linear in between
         val = max(0.0, min(1.0, float(sensitivity)))
         lo, hi, t = ("strict", "balanced", val / 0.5) if val <= 0.5 else ("balanced", "sensitive", (val - 0.5) / 0.5)
-        a, b = V5_SENSITIVITY_PRESETS[lo], V5_SENSITIVITY_PRESETS[hi]
+        a, b = table[lo], table[hi]
         cfg = {k: a[k] + (b[k] - a[k]) * t for k in a}
     if threshold_override is not None:
         cfg["combined_threshold"] = float(threshold_override)
         cfg["short_phrase_bonus"] = 0.0
     return cfg
+
+
+def resolve_v6_sensitivity(
+    sensitivity: str | float = "balanced",
+    threshold_override: float | None = None,
+) -> dict[str, float]:
+    return resolve_v5_sensitivity(sensitivity, threshold_override=threshold_override, presets=V6_SENSITIVITY_PRESETS)
 
 
 def normalize_utf8_phrase(phrase: str) -> str:
@@ -745,9 +794,11 @@ class OnnxV5Stage2Verifier:
         cohort_size: int = 8,
         local_agc: bool = True,
         threads: int = 2,
+        foil_version: str = "v5",
     ):
         self.cohort_size = int(cohort_size)
         self.local_agc = bool(local_agc)
+        self.foil_version = str(foil_version)
         self.window = _hann_periodic_np(400)
         self.mel_fb = slaney_mel_filterbank_np(400, 80, RATE)
 
@@ -769,7 +820,8 @@ class OnnxV5Stage2Verifier:
         if hit is not None:
             return hit
         tgt = encode_utf8_bytes_np(key)
-        fls = [encode_utf8_bytes_np(f) for f in generate_char_foils_np(key, max_foils=self.cohort_size)]
+        foil_fn = generate_char_foils_v6 if self.foil_version == "v6" else generate_char_foils_np
+        fls = [encode_utf8_bytes_np(f) for f in foil_fn(key, max_foils=self.cohort_size)]
         while len(fls) < self.cohort_size:
             fls.append(encode_utf8_bytes_np("ka"))
         Lmax = max(len(tgt), max(len(f) for f in fls))
@@ -805,18 +857,18 @@ class OnnxV5Stage2Verifier:
         return out
 
 
-V5_RELEASE_TAG = "v0.5.0-alpha"
+V5_RELEASE_TAG = "v0.6.0-alpha"
 V5_GITHUB_REPO = os.environ.get("HARK_MODEL_REPO", "pioborgelt/hark")
 V5_HF_REPO = os.environ.get("HARK_HF_REPO", "Pioborgelt/hark")
-# Pinned Hugging Face commit for the v0.5 assets (SHA256 pins below also guard integrity).
-V5_HF_REVISION = os.environ.get("HARK_HF_REVISION_V5", "adaf1dce6c8bca0382e9da3c68274aacf577788b")
-V5_HF_SUBDIR = "v0.5"
+# Pinned Hugging Face commit for the v0.6.0-alpha release assets.
+V5_HF_REVISION = os.environ.get("HARK_HF_REVISION_V5", "aa55c8522e09ac817497448f1158c688529bb613")
+V5_HF_SUBDIR = "v0.6"
 
-# SHA256 pins of every v0.5 release asset (identical to artifacts/hark-v5-release/manifest.json).
+# SHA256 pins of every v0.6 release asset (identical to artifacts/hark-v6-release/manifest.json).
 V5_ASSET_SHA256: dict[str, str] = {
-    "manifest.json": "8c84e975c7f395ff431d8376bf42ed2c135a47442542d957d69ed6e379cfbd14",
-    "hark_v5_stage2_audio_int8.onnx": "812ee6609eb680e3239b5b32b54bee26d852b8b4c2ed8e95a4f8e0eb32a6acdd",
-    "hark_v5_stage2_text.onnx": "16a7c027135ca86ca9a93113d55d8df57a1f539ce8fc4223fab3edcf2d477d43",
+    "manifest.json": "573a218a429b5319b97ba1728cd00ccebaf84b4183808dd3e6212e080841aaf8",
+    "hark_v5_stage2_audio_int8.onnx": "d5116017bb88701e170174b8bd0c2986f5782c6d7fcb64134ffffad902cd4037",
+    "hark_v5_stage2_text.onnx": "5e94648c33041fbcaee04aa0a8ca3127f22436b76424c8f25c96ee7bad56ba3a",
     "hark_esp_v5_h208_int8.bin": "3d53966899cd01d2bf62a7f6a1be69f53119af8b5b30aa48d218843f4a45039f",
     "hark_esp_v5_h208_compiler.onnx": "20843b006f750e3c37f596387167976b526ad131d356e77edb8a5c6b774c5f29",
     "hark_esp_v5_h208_bg_bank.npz": "909bef56a48f254bf1e8cd00a5b4805a3698f75e7f93346f0b77d8836aa1f52a",
@@ -975,6 +1027,8 @@ def find_v5_release_dir(
         candidates.append(Path(cache_dir))
         candidates.append(Path(cache_dir) / "hark-v5-release")
     candidates.extend([
+        Path("models/hark-v6-release"),
+        Path("artifacts/hark-v6-release"),
         Path("models/hark-v5-release"),
         Path("artifacts/hark-v5-release"),
     ])
@@ -994,6 +1048,7 @@ class EnrolledV5Phrase:
     s1_threshold: float
     v_weight: float
     combined_threshold: float
+    explicit_language: bool = True
 
 
 class HarkV5Engine:
@@ -1023,12 +1078,15 @@ class HarkV5Engine:
 
         self.esp_bin = load_esp_v5_bin(esp_bin_path)
         self.compiler = OnnxEspV5Compiler(esp_comp_path, self.esp_bin, bg_bank_npz=bg_bank_path)
+        self.foil_version = str(self.manifest.get("foil_version", self.manifest.get("stage2", {}).get("foil_version", "v5")))
+        self.sensitivity_presets = presets_for_manifest(self.manifest)
         self.verifier = OnnxV5Stage2Verifier(
             audio_int8_onnx=rdir / "hark_v5_stage2_audio_int8.onnx",
             text_enc_onnx=rdir / "hark_v5_stage2_text.onnx",
             cohort_size=int(self.manifest.get("cohort_size", 8)),
             local_agc=bool(self.manifest.get("local_agc", True)),
             threads=verifier_threads,
+            foil_version=self.foil_version,
         )
 
     def enroll(
@@ -1040,10 +1098,15 @@ class HarkV5Engine:
         threshold_override: float | None = None,
         s1_threshold_override: float | None = None,
         v_weight_override: float | None = None,
+        explicit_language: bool = True,
     ) -> EnrolledV5Phrase:
         display_p = " ".join(str(phrase).split())
         norm_p = normalize_utf8_phrase(display_p)
-        cfg = resolve_v5_sensitivity(sensitivity, threshold_override=threshold_override)
+        cfg = resolve_v5_sensitivity(
+            sensitivity,
+            threshold_override=threshold_override,
+            presets=self.sensitivity_presets,
+        )
         if s1_threshold_override is not None:
             cfg["s1_threshold"] = float(s1_threshold_override)
         if v_weight_override is not None:
@@ -1061,6 +1124,7 @@ class HarkV5Engine:
             s1_threshold=cfg["s1_threshold"],
             v_weight=cfg["v_weight"],
             combined_threshold=cfg["combined_threshold"] + short_bonus,
+            explicit_language=explicit_language,
         )
 
     def create_stream(

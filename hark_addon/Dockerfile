@@ -3,7 +3,7 @@
 FROM python:3.12-slim-bookworm
 
 # Released add-on versions install exactly this tag (keep in sync with config.yaml).
-ARG HARK_PIP_SPEC="hark-ww[wyoming] @ git+https://github.com/pioborgelt/hark.git@v0.5.0-alpha"
+ARG HARK_PIP_SPEC="hark-ww[wyoming] @ git+https://github.com/pioborgelt/hark.git@v0.6.0-alpha"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

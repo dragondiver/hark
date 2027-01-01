@@ -67,6 +67,7 @@ def compile_packet_base64(
         from .v5_runtime import (
             OnnxEspV5Compiler,
             load_esp_v5_bin,
+            presets_for_manifest,
             resolve_v5_release_dir,
             resolve_v5_sensitivity,
         )
@@ -78,6 +79,8 @@ def compile_packet_base64(
             log=lambda msg: print(msg, file=sys.stderr),
         )
         if v5_dir is not None:
+            manifest_p = v5_dir / "manifest.json"
+            manifest = json.loads(manifest_p.read_text()) if manifest_p.is_file() else {}
             prof = esp_profile
             bin_p = v5_dir / f"hark_esp_v5_{prof}_int8.bin"
             comp_p = v5_dir / f"hark_esp_v5_{prof}_compiler.onnx"
@@ -93,7 +96,11 @@ def compile_packet_base64(
             compiler = OnnxEspV5Compiler(comp_p, esp_bin, bg_bank_npz=bg_p)
             raw, meta = compiler.compile(phrase)
             b64 = base64.b64encode(raw).decode("ascii")
-            s1_thresh = float(threshold) if threshold is not None else float(resolve_v5_sensitivity(sensitivity)["s1_threshold"])
+            s1_thresh = (
+                float(threshold)
+                if threshold is not None
+                else float(resolve_v5_sensitivity(sensitivity, presets=presets_for_manifest(manifest))["s1_threshold"])
+            )
             return {
                 "format": "HKWPv5",
                 "esp_profile": prof,

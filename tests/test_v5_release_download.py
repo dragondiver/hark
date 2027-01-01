@@ -119,12 +119,12 @@ def test_all_mirrors_bad_leaves_nothing_behind(tmp_path, fake_release, mirror, m
 
 def test_default_urls_pin_release_tag_and_hf_subdir():
     hf, gh = v5._v5_asset_urls("hark_v5_stage2_text.onnx")
-    assert hf.startswith(f"https://huggingface.co/{v5.V5_HF_REPO}/resolve/{v5.V5_HF_REVISION}/v0.5/")
-    assert gh == "https://github.com/pioborgelt/hark/releases/download/v0.5.0-alpha/hark_v5_stage2_text.onnx"
+    assert hf.startswith(f"https://huggingface.co/{v5.V5_HF_REPO}/resolve/{v5.V5_HF_REVISION}/v0.6/")
+    assert gh == "https://github.com/pioborgelt/hark/releases/download/v0.6.0-alpha/hark_v5_stage2_text.onnx"
 
 
 def test_pins_match_bundled_manifest():
-    rel = ROOT / "artifacts" / "hark-v5-release"
+    rel = ROOT / "artifacts" / "hark-v6-release"
     if not (rel / "manifest.json").is_file():
         pytest.skip("release artifacts not present")
     man = json.loads((rel / "manifest.json").read_text())
@@ -172,9 +172,9 @@ def test_addon_passes_esp_profile_and_seeds_release_subfolder(tmp_path, monkeypa
 def test_addon_config_matches_release_version():
     cfg = (ROOT / "hark_addon" / "config.yaml").read_text()
     docker = (ROOT / "hark_addon" / "Dockerfile").read_text()
-    assert 'version: "0.5.0-alpha"' in cfg
+    assert 'version: "0.6.0-alpha"' in cfg
     assert "esp_profile: list(h208|h144)" in cfg
-    assert "@v0.5.0-alpha" in docker
+    assert "@v0.6.0-alpha" in docker
     assert "torch" not in docker and "torch" not in (ROOT / "Dockerfile").read_text()
 
 

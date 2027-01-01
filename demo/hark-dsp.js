@@ -792,6 +792,131 @@ export function generateCharFoils(text, maxFoils = 8) {
   return foils.slice(0, maxFoils);
 }
 
+const V6_CONS_ALT = {
+  p: "mskl", b: "mstk", t: "mkns", d: "mskl", k: "mstl", g: "mnsk",
+  m: "stkl", n: "stkp", s: "mptk", z: "mptk", f: "kmtb", v: "kmst",
+  r: "mspf", l: "mspf", c: "mstn", h: "kmsp", j: "kmst", w: "kmst",
+  x: "mntl", q: "mstn",
+};
+
+function isBadDigraphV6(candidate, original) {
+  if (candidate.startsWith("kn") && (original.startsWith("sn") || original.startsWith("gn") || original.startsWith("n"))) return true;
+  if (candidate.startsWith("wr") && original.startsWith("r")) return true;
+  if (candidate.startsWith("ps") && original.startsWith("s")) return true;
+  return false;
+}
+
+/** Exact JS port of `hark.v6_foils.generate_char_foils_v6` (vowel-free, zero substrings/1-char drops/+s). */
+export function generateCharFoilsV6(text, maxFoils = 8) {
+  const norm = normalizeUtf8Phrase(text);
+  if (!norm) return Array(maxFoils).fill("ka");
+  const foils = [];
+  const seen = new Set([norm]);
+
+  const add = (cand) => {
+    const c = normalizeUtf8Phrase(cand);
+    if (c.length < 2 || seen.has(c) || foils.length >= maxFoils) return;
+    if (isBadDigraphV6(c, norm)) return;
+    seen.add(c);
+    foils.push(c);
+  };
+
+  const words = norm.split(" ");
+  const chars = Array.from(norm);
+
+  if (words.length >= 2) {
+    add([...words].reverse().join(" "));
+    add(words[words.length - 1]);
+    add(words[0]);
+    if (words.length >= 3) {
+      add(words.slice(1).join(" "));
+      add(words.slice(0, -1).join(" "));
+    }
+  }
+
+  for (let wi = 0; wi < words.length; wi++) {
+    const w = words[wi];
+    if (w.length >= 3) {
+      const c0 = w[0];
+      if (Object.prototype.hasOwnProperty.call(V6_CONS_ALT, c0)) {
+        for (const alt of V6_CONS_ALT[c0]) {
+          const w2 = alt + w.slice(1);
+          if (!isBadDigraphV6(w2, w)) {
+            add([...words.slice(0, wi), w2, ...words.slice(wi + 1)].join(" "));
+            break;
+          }
+        }
+      } else {
+        const repl = w[1] !== "m" ? "m" : "k";
+        add([...words.slice(0, wi), repl + w.slice(1), ...words.slice(wi + 1)].join(" "));
+      }
+    }
+  }
+
+  const consPos = [];
+  for (let i = 1; i < chars.length - 1; i++) {
+    if (Object.prototype.hasOwnProperty.call(V6_CONS_ALT, chars[i])) consPos.push(i);
+  }
+  if (consPos.length > 0) {
+    const picks = [consPos[Math.floor(consPos.length / 2)], consPos[0], consPos[consPos.length - 1]];
+    for (const idx of picks) {
+      const ch = chars[idx];
+      for (const alt of V6_CONS_ALT[ch]) {
+        if (
+          alt !== ch &&
+          (idx === 0 || chars[idx - 1] !== alt) &&
+          (idx + 1 === chars.length || chars[idx + 1] !== alt)
+        ) {
+          add([...chars.slice(0, idx), alt, ...chars.slice(idx + 1)].join(""));
+          break;
+        }
+      }
+    }
+  }
+
+  if (words.length === 1) {
+    const stem = norm.length >= 5 && "aeio".includes(norm[norm.length - 1]) ? norm.slice(0, -1) : norm;
+    const sufs =
+      norm.endsWith("a") || norm.endsWith("e")
+        ? [[stem, "ik"], [stem, "on"], [stem, "iker"]]
+        : [[norm, "en"], [norm, "ik"], [norm, "on"]];
+    for (const [base, suf] of sufs) {
+      if (!norm.endsWith(suf) && foils.length < maxFoils - 1) {
+        add(base + suf);
+      }
+    }
+  }
+
+  if (consPos.length > 0 && foils.length < maxFoils) {
+    for (let altI = 1; altI < 4; altI++) {
+      for (const idx of consPos) {
+        if (foils.length >= maxFoils) break;
+        const ch = chars[idx];
+        const alts = V6_CONS_ALT[ch];
+        if (altI < alts.length) {
+          const alt = alts[altI];
+          if (
+            alt !== ch &&
+            (idx === 0 || chars[idx - 1] !== alt) &&
+            (idx + 1 === chars.length || chars[idx + 1] !== alt)
+          ) {
+            add([...chars.slice(0, idx), alt, ...chars.slice(idx + 1)].join(""));
+          }
+        }
+      }
+    }
+  }
+
+  for (const padC of ["m", "t", "p", "k", "s", "b", "n", "l"]) {
+    if (foils.length >= maxFoils) break;
+    add(norm.length > 2 ? padC + norm.slice(1) : norm + padC);
+  }
+  while (foils.length < maxFoils) {
+    foils.push(foils.length ? foils[foils.length - 1] : "ka");
+  }
+  return foils.slice(0, maxFoils);
+}
+
 export function quantizeUnitToInt8(vec, rows, dim) {
   const out = new Int8Array(rows * dim);
   for (let r = 0; r < rows; r++) {
@@ -1146,7 +1271,10 @@ export async function enrollPhraseV5(
   }
 
   // Stage-2 cohort text encoding (computed once on enroll & cached!)
-  const foils = generateCharFoils(clean, config.stage2.cohort_size);
+  const foils =
+    config.stage2.foil_version === "v6"
+      ? generateCharFoilsV6(clean, config.stage2.cohort_size)
+      : generateCharFoils(clean, config.stage2.cohort_size);
   const allSeqs = [fullToks, ...foils.map((f) => encodeUtf8Bytes(f))];
   const Lmax = Math.max(...allSeqs.map((s) => s.length));
   const allIds = new BigInt64Array(allSeqs.length * Lmax);

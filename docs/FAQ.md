@@ -1,6 +1,6 @@
 # Hark FAQ
 
-I set Hark up in a bunch of fresh Home Assistant installs, in English and in German, and wrote down everything that tripped me up. Menu names are from Home Assistant 2026.11. If your Home Assistant is in German, I put the German names in brackets.
+Common setup hiccups and questions, verified on Home Assistant 2026.12.
 
 - [Setup](#setup)
 - [It doesn't hear me](#it-doesnt-hear-me)
@@ -15,47 +15,45 @@ I set Hark up in a bunch of fresh Home Assistant installs, in English and in Ger
 
 ### There is no "Add-ons" menu. Where do I install it?
 
-Home Assistant renamed add-ons to "Apps" a while ago. Go to Settings > Apps and click "Install app" in the bottom right. In the app store, open the three-dot menu in the top right, choose "Repositories" and add `https://github.com/pioborgelt/hark`. In German that's Einstellungen > Apps > "App installieren", then "Repositorys".
+Home Assistant renamed add-ons to **Apps**. Go to Settings > Apps > **Install app** > three-dot menu > **Repositories** > **Add**, paste `https://github.com/pioborgelt/hark`, and click **Add** again.
 
-Hark ends up somewhere further down the store list, so just type "hark" into the search.
+Search for **Hark Wake Word**, install it, save your phrases on the Configuration tab, and click **Start** on the Info tab. New apps start out stopped.
 
 ### It's installed and running. Now what?
 
-Hark only gives you the wake word. Home Assistant needs three more things before anything happens:
+Hark only handles the wake word. Home Assistant still needs speech-to-text, text-to-speech, and the wiring between them:
 
-1. Your assistant needs speech-to-text and text-to-speech, for example the Whisper (or Speech-to-Phrase) and Piper apps. This one is sneaky: without speech-to-text, Home Assistant quietly refuses to run the assistant at all, so Hark never gets any audio and you don't see an error anywhere.
-2. Add the Wyoming connection: Settings > Devices & services, then under "Discovered" (Entdeckt) click Add on Hark Wake Word.
-3. Turn on the wake word in your assistant. That option is hidden: open Settings > Voice assistants, click your assistant, open the three-dot menu in the top right of that dialog and choose "Add streaming wake word" (Streaming-Aktivierungswort hinzufügen). Then pick hark as the engine and your phrase as the wake word.
+1. Install the official **Whisper** and **Piper** apps, start both, and add them under Settings > Devices & services. Without speech-to-text, Home Assistant quietly refuses to run the assistant and Hark never gets audio.
+2. Add **Hark Wake Word** under Settings > Devices & services. If the Discovered list is crowded, search for Wyoming.
+3. Open Settings > Voice assistants, click your assistant, and select faster-whisper and piper. Then open the three-dot menu **inside that dialog**, click **Add streaming wake word**, pick hark and your phrase, and click **Update**.
 
 ### Do I have to remove openWakeWord first?
 
-No, both can run side by side. Each assistant uses one of them, and neither opens a port on your host, so they don't get in each other's way.
+No, both can run side by side. Each assistant picks one of them.
 
 ## It doesn't hear me
 
-Open the Hark app and look at the Log tab (Protokoll). What you see there tells you where it's stuck:
+Open the Hark app and check the **Log** tab:
 
-- **Nothing after "listening on tcp://..."**: Home Assistant isn't sending any audio to Hark. The next question is for you.
-- **"Audio stream started, listening for: ..."**: audio arrives and Hark is listening for that phrase. If it's the wrong one, see [It listens for the wrong phrase](#it-listens-for-the-wrong-phrase).
-- **"Listening: ... peak level -60 dBFS" or "nearly silent"**: the microphone is muted or extremely quiet. Check the mute switch on your satellite.
-- **"Near-miss rejected by Stage-2 ... combined=1.28 < 1.50"**: that one was close. Try the sensitive setting, say the phrase clearly, or pick a slightly longer phrase.
-- **"DETECTED: ..." but nothing happens**: Hark did its part, something later in the pipeline failed. Usually that's speech-to-text, see below.
+- **Nothing after "listening on tcp://..."**: Home Assistant isn't sending audio to Hark. See below.
+- **"Audio stream started, listening for: ..."**: Audio arrives and Hark is listening for that phrase. If it's the wrong one, see [It listens for the wrong phrase](#it-listens-for-the-wrong-phrase).
+- **"peak level -60 dBFS" or "nearly silent"**: The microphone is muted or way too quiet. Check the mute switch on your satellite.
+- **"Near-miss rejected by Stage-2 ... combined=1.42 < 1.75"**: Close call. Try sensitive, speak clearly, or pick a slightly longer phrase.
+- **"DETECTED: ..." but nothing happens**: Hark triggered fine and something later in the pipeline failed, usually speech-to-text.
 
 ### The log never says "Audio stream started"
 
-The usual suspects, most likely first:
+The usual causes, most likely first:
 
-1. The assistant has no speech-to-text. Home Assistant gives up before it even gets to the wake word and doesn't tell you in the UI.
-2. Your satellite uses a different assistant. Every satellite has its own assistant setting (Settings > Devices & services > your satellite), and it does not follow the "preferred" assistant.
-3. The satellite went silent after a restart, an update or a failed command. That's the next question.
+1. The assistant has no speech-to-text configured. Home Assistant silently skips wake-word detection without showing an error.
+2. Your satellite is assigned to a different assistant. Open the satellite under Settings > Devices & services and check its Assistant setting; satellites do not automatically follow the preferred assistant.
+3. A Linux satellite stopped listening after a reboot, update, or failed command. See the next question.
 
-### My satellite stops listening after a reboot, an update or a failed command
+### My Linux satellite stops listening after a reboot, update, or failed command
 
-This is how Home Assistant behaves with Linux satellites (`wyoming-satellite`). If one assistant run fails, say because an app is still starting after a reboot, Home Assistant doesn't start a new one, and the satellite stays quiet until you reload it. The same happens after "No text recognized" and whenever Hark restarts or updates.
+With wyoming-satellite on Linux or Raspberry Pi, Home Assistant stops streaming after a failed run or whenever Hark restarts, and doesn't resume until you reload the satellite under Settings > Devices & services > Wyoming Protocol > three-dot menu > **Reload**.
 
-The quick fix is to reload the satellite: Settings > Devices & services > Wyoming Protocol, then the three-dot menu next to the satellite and "Reload" (Neu laden).
-
-To never think about it again, use an automation that reloads it after every start. I tested this one on HA 2026.11:
+You can automate that after restarts:
 
 ```yaml
 alias: Reload voice satellites after start
@@ -71,107 +69,94 @@ actions:
 mode: single
 ```
 
-Hark starts before Home Assistant itself, so it's ready when satellites connect. The Whisper app starts later though, which is why you still need the automation after a reboot. I haven't tried ESPHome devices like the Voice PE yet. If you have one, I'd love to know whether it recovers on its own.
+ESPHome satellites like Voice PE and ReSpeaker Lite reconnect on their own.
 
-### The first word of my command is missing ("...time is it?")
+### The first word of my command is missing
 
-Hark confirms the wake word about 0.15–0.25 seconds after you finish saying it, because the second stage listens to a tiny bit of audio after the phrase to rule out look-alikes. Home Assistant only hands audio from that point on to speech-to-text. So pause briefly after the wake word, or wait for the satellite's chime, and then talk.
-
+Hark confirms the wake word about 0.15 to 0.25 seconds after you finish saying it, so Stage 2 can check the trailing audio against look-alikes. Pause briefly after the wake word, or wait for the chime, before speaking your command.
 
 ### It listens for the wrong phrase
 
-Home Assistant uses exactly one wake word per assistant, and it preselects the first phrase in the list. Pick your phrase in the assistant (see [Setup](#setup)) and make sure the satellite uses that assistant. For a second phrase, create a second assistant.
+Home Assistant uses one wake word per assistant and defaults to the first phrase in the list. Pick your phrase in the assistant and make sure your satellite uses that assistant.
 
 ## It hears too much
 
 ### It goes off during normal conversation
 
-Set the sensitivity to strict, and prefer phrases with three or four syllables that nobody says in passing ("Hallo Kühlschrank", "Hey Jarvis") over something like "Okay Haus". If you turn on "Log near misses", the log shows you how close each false trigger was.
+Switch sensitivity to strict, and pick a 2 to 4 syllable phrase nobody says in passing, like "Elektra", "Hallo Kühlschrank", or "Hey Jarvis". Turning on **Log near misses** shows how close each trigger was.
 
 ### What do strict, balanced and sensitive actually do?
 
-They move the score threshold: 2.50 for strict, 1.50 for balanced and 0.75 for sensitive (with Stage 1 Z-calibrated per phrase). Very short phrases automatically get a slightly stricter threshold so random words don't set it off. The near-miss lines in the log show the score next to the threshold, like `combined=1.28 < 1.50`.
+They set the combined Stage 1 + Stage 2 threshold: 2.50 for strict, 1.75 for balanced, and 1.00 for sensitive in v0.6. Short phrases up to 7 characters automatically get an extra +0.25 margin. Near-miss log lines print your score right next to the threshold, like `combined=1.42 < 1.75`.
 
 ## Phrases
 
 ### How do I write a phrase?
 
-Just type the text, like "Hallo Kühlschrank", "Hey Jarvis" or "Hej Hem". You can still add an optional language tag at the end (:de, :en, :sv, :fr, :es, :it, :nl or :pl) like "Hallo Kühlschrank:de", but as of v0.4/v0.5 Hark reads the text directly and doesn't need it anymore.
+Just type plain text, like "Elektra", "Hallo Kühlschrank", or "Hey Jarvis". Optional language tags like :de or :en still work, though Hark doesn't need them.
 
 ### Saving fails with "does not match regular expression"
 
-Check that you don't have a stray colon in the phrase, or if you used a language tag at the end, that it's one of :de, :en, :sv, :fr, :es, :it, :nl or :pl. When in doubt, just leave the tag off.
+Check for a stray colon or an unsupported language tag. When in doubt, leave the tag off.
 
 ### Which phrases work best?
 
-Three or four syllables with clear consonants, like "Hallo Kühlschrank", "Hey Jarvis", "Okay Computer" or "Hallo Computer". Single short words ("Hey", "Computer") and phrases you'd say in normal conversation work worse.
+Both multi-word phrases like "Hallo Kühlschrank" or "Hey Jarvis" and clear 2 to 3 syllable single words like "Elektra", "Computer", "Alexa", or "Jarvis" work well in v0.6. Avoid tiny one-syllable words like "Ey" or "Yo", and words you say constantly in normal conversation.
 
-### Can I use other languages, umlauts or numbers?
+### Which languages and characters are supported?
 
-Hark v0.5 works across 8 languages: German, English, Swedish, French, Spanish, Italian, Dutch and Polish. Umlauts, ß and accents are all fine (and since there's no phoneme dictionary anymore, made-up names and nerd references work too). Non-Latin scripts like Cyrillic or Chinese, and emoji, aren't supported.
+8 languages: German, English, Swedish, French, Spanish, Italian, Dutch, and Polish. Umlauts, ß, accents, and made-up names work fine. Non-Latin scripts and emoji aren't supported yet.
 
-### I added a phrase but it's not in the assistant's list
+### I added a phrase, but it's not in the assistant's list
 
-Restart the Hark app after saving. Then reload the Hark Wake Word entry under Settings > Devices & services > Wyoming Protocol (three-dot menu, "Reload").
+Restart the Hark app after saving, then reload **Hark Wake Word** under Settings > Devices & services > Wyoming Protocol.
 
 ## Updates
 
-### It says "Update available" but there's no update button
+### It says "Update available", but there's no update button
 
-Home Assistant only creates the update button for an app when its Supervisor integration starts, so right after the first install it's missing. Restart Home Assistant once (Settings, three-dot menu, "Restart Home Assistant") or reload the Home Assistant Supervisor entry under Settings > Devices & services. After that, updates show up on the app page and under Settings. "Rebuild" (Neu aufbauen) won't install a newer version, by the way.
+Right after the first install, the update button is sometimes missing until you restart Home Assistant or reload the **Home Assistant Supervisor** integration. **Rebuild** does not install a newer version.
 
-### After the update nothing reacts anymore
+### Nothing reacts after an update
 
-The update restarts Hark, and Linux satellites go quiet until you reload them. See [My satellite stops listening](#my-satellite-stops-listening-after-a-reboot-an-update-or-a-failed-command).
+Linux wyoming-satellite devices go quiet when Hark restarts. Reload them under Wyoming Protocol, as described [above](#my-linux-satellite-stops-listening-after-a-reboot-update-or-failed-command).
 
 ## Devices and satellites
 
-### Does Hark run on my ESP32 or Voice PE?
+### Does Hark run on my ESP32, Voice PE, or ReSpeaker Lite?
 
-Yes — Stage 1 does! With the Hark firmware ([ESP32 satellite guide](ESP32_SATELLITE.md)), pick **Hark Split (ESP32 Stage 1)** on your Voice PE or ReSpeaker Lite and the 543 KB INT8 first stage runs directly on the ESP32-S3 with 0% idle Wi-Fi streaming. Your Home Assistant app automatically syncs your wake phrase to the satellite over Wi-Fi, and Stage 2 only wakes up on Home Assistant when Stage 1 hears a candidate. You can also pick **In Home Assistant** for continuous streaming (useful for multiple phrases). If you use `wyoming-satellite` on a Raspberry Pi or Linux PC, run it without a local wake word service.
+Yes. With the Hark firmware from the [ESP32 satellite guide](ESP32_SATELLITE.md), choose **Hark Split (ESP32 Stage 1)** and the 543 KB INT8 first stage runs directly on the ESP32-S3 with 0% idle Wi-Fi streaming. The Home Assistant app syncs your wake phrase over Wi-Fi automatically, and Stage 2 only runs on Home Assistant when Stage 1 hears a candidate. You can also choose **In Home Assistant** for continuous streaming.
+
+For wyoming-satellite on a Raspberry Pi or Linux PC, run it without a local wake word service.
 
 ### Can I use several phrases at once?
 
-Hark can listen for all of them, but Home Assistant asks for one phrase per assistant. So make one assistant per phrase and give them to different satellites.
+Hark can listen for multiple phrases, while Home Assistant assigns one wake word per assistant. Create a second assistant if you want a second phrase.
 
 ## Docker
 
-### What host do I enter in the Wyoming dialog?
+### What host and port do I enter in the Wyoming dialog?
 
-The IP address of the machine running the container, and port `10400`. You find the dialog under Settings > Devices & services > Add integration > Wyoming Protocol. `localhost` only works if Home Assistant itself runs in Docker with `network_mode: host` on the same machine. On Home Assistant OS, `localhost` is Home Assistant and not your Docker host, so you'll get "Failed to connect" (Verbindung fehlgeschlagen).
-
-One more thing about that dialog that caught me: the port is prefilled with 0, so change it to 10400.
+Enter your Docker host's LAN IP and port 10400. The dialog defaults to port 0, so make sure to change it. `localhost` only works if Home Assistant itself runs in Docker with `network_mode: host` on the same machine.
 
 ### The container runs, but Home Assistant can't connect
 
-Check `docker logs wyoming-hark`. It should end with "listening on tcp://0.0.0.0:10400". On the very first start Hark downloads about 40 MB of ONNX model weights, and the port only opens after that. Also make sure the port is published (-p 10400:10400) and no firewall is in the way. Small thing: the timestamps in the container log are UTC.
+Check `docker logs wyoming-hark` and wait for `listening on tcp://0.0.0.0:10400`. The first start downloads about 40 MB of ONNX weights before opening the port. Also verify `-p 10400:10400` is published and open in your firewall.
 
-### Where are the weights, debug clips and settings?
+### Where are weights, debug clips and settings stored?
 
-Everything is in the `/data` volume (`./hark-data` in the examples). The weights are in `models/` and get checked against their known checksums on every start. Debug clips land in `debug_clips/` if you set `HARK_DEBUG_CLIP_DIR=/data/debug_clips`.
+Inside the `/data` volume: `models/` holds the weights with SHA256 verification on every start, and `debug_clips/` is used if `HARK_DEBUG_CLIP_DIR` is set.
 
 ### How do I change the phrases?
 
-Change `HARK_PHRASES` (separated by `;`), recreate the container, and then reload the hark entry under Settings > Devices & services > Wyoming Protocol so Home Assistant sees the new list. Phrases in an unsupported language or with odd characters are skipped with an error in the log.
-
-### After restarting the container nothing reacts
-
-Same story as with the app: Linux satellites go quiet until you reload them. See [My satellite stops listening](#my-satellite-stops-listening-after-a-reboot-an-update-or-a-failed-command).
+Update `HARK_PHRASES` separated by `;`, recreate the container, and reload Hark under Settings > Devices & services > Wyoming Protocol.
 
 ## Privacy and resources
 
 ### Does Hark record or upload anything?
 
-No, everything stays on your machine. Nothing gets saved unless you turn on "Save debug clips", which keeps the last 30 three-second clips in `/data/debug_clips` for troubleshooting. In **Hark Split (ESP32 Stage 1)** mode on Voice PE / ReSpeaker Lite, audio only crosses Wi-Fi when Stage 1 hears a candidate (0% idle streaming); in continuous **In Home Assistant** mode, the satellite streams its microphone continuously like any server-side wake word engine.
+No, everything runs locally on your machine. Nothing is saved unless you enable **Save debug clips**, which keeps the last 30 three-second clips in `/data/debug_clips`. In **Hark Split** mode, audio only crosses Wi-Fi when Stage 1 hears a candidate.
 
-### How well does it work inside Home Assistant?
+### How much CPU, RAM and install time does it need?
 
-I ran recordings of real people from the Picovoice benchmark through a real Home Assistant pipeline. "Jarvis" was recognized 8 out of 8 times and "Computer" 6 out of 8, with no false triggers on the other speech. With synthetic German voices, "Hallo Kühlschrank" and "Okay Haus" worked, and one very low-quality voice got missed. In practice your microphone and your room matter more than anything else, so keep an eye on the near-miss lines in the log.
-
-### How much CPU and RAM does it need?
-
-In my x86 test VM it used about 150 MB of RAM (down from ~390 MB now that PyTorch is gone) and almost no CPU while idle. I haven't measured a Raspberry Pi yet. If you run it on one, please tell me how it goes.
-
-### How long does the install take?
-
-Just a few seconds to pull the pre-built Pure-ONNX image (~300 MB, no PyTorch anymore) and download ~40 MB of ONNX weights on first start. Home Assistant only shows a spinner during that time, so give it a moment.
+Around 150 MB of RAM and minimal idle CPU on Pure-ONNX INT8 with zero PyTorch. The pre-built image is about 300 MB and downloads about 40 MB of ONNX weights on first start.

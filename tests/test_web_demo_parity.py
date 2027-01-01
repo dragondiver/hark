@@ -64,6 +64,27 @@ def test_demo_v5_wasm_parity_against_python(tmp_path):
     py_dets.extend(py_stream.flush())
     assert len(py_dets) == 1
 
+    # Also verify bit-exact JS <-> Python v0.6 foil parity across single & multi-word phrases
+    from hark.v6_foils import generate_char_foils_v6
+
+    foil_check_phrases = ["Elektra", "Stopp", "Alexa", "Computer", "Okay Nabu", "Hey Mycroft", "Hallo Küche"]
+    js_foils_proc = subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            f'import {{ generateCharFoilsV6 }} from {json.dumps(str(DEMO_DIR / "hark-dsp.js"))};'
+            f'const ps = {json.dumps(foil_check_phrases)};'
+            'console.log(JSON.stringify(Object.fromEntries(ps.map(p => [p, generateCharFoilsV6(p, 8)]))));',
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    js_foils_map = json.loads(js_foils_proc.stdout.strip().splitlines()[-1])
+    for phr in foil_check_phrases:
+        assert js_foils_map[phr] == generate_char_foils_v6(phr, 8)
+
     js_runner = f"""
 import fs from "fs";
 import path from "path";
@@ -143,10 +164,10 @@ console.log(JSON.stringify({{ dets, multiTargets, enrollMs, streamMs, perf: stre
 
     assert abs(js_det["time"] - py_det["time"]) <= 0.04
     assert abs(js_det["s1_score"] - py_det["s1_score"]) <= 0.15
-    # On deep-tail positive logits (> +10, p > 99.995%), x86 AVX2 vs WASM SIMD INT8 MatMulInteger
-    # rounding can differ by ~1-3 logits while both strongly fire; check both fire well above threshold.
-    assert py_det["s2_logit"] > 6.0 and js_det["s2_logit"] > 6.0
-    assert py_det["combined_score"] > 5.0 and js_det["combined_score"] > 5.0
+    assert py_det["s2_logit"] > 4.5 and js_det["s2_logit"] > 4.5
+    assert abs(js_det["s2_logit"] - py_det["s2_logit"]) <= 0.50
+    assert py_det["combined_score"] > 4.0 and js_det["combined_score"] > 4.0
+    assert abs(js_det["combined_score"] - py_det["combined_score"]) <= 0.30
 
     # Also verify exact Stage-2 parity on a negative noise clip near/below the decision boundary.
     rng = np.random.default_rng(42)

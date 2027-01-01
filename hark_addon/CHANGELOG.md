@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-alpha
+
+- New Hark v0.6 Stage 2 Pure-ONNX INT8 verifier (30.1 MB total, 2.04x faster at 27.7 ms median on 2 CPU threads, 100% Apache-2.0 open weights, zero PyTorch, zero post-hoc heuristics).
+- Beats Picovoice Porcupine v4 on the 24h Picovoice Wake-Word Benchmark at 10 dB DEMAND noise: **98.05%** mean hit rate at <= 0.1 FA/h (**97.47%** at 80 ms real-time, **97.53%** at <= 0.05 FA/h vs Porcupine v4 97.30%).
+- Major single-word & everyday robustness jump: +15.0 to +21.1 pp on single words across Clean / 3m Reverb / +5 dB / 0 dB music, **0.000 FA/h** on full-range music + rap/vocals, and **-98%** fewer partial-phrase false triggers ("Nur Okay": 50 -> 1 FA).
+- New vowel-free, compound-contrastive v0.6 foil generator (`hark/v6_foils.py`), eliminating compound false triggers like *Elektriker* / *Elektronik* for "Elektra" (0/20) and *Stoppuhr* for "Stopp" (0/12).
+- Cleanly recalibrated global v0.6 sensitivity presets (`strict` 2.50 / `balanced` 1.75 / `sensitive` 1.00, +0.25 short-phrase margin) and 100% drop-in compatible with existing `firmware-hark5` ESP32-S3 satellites (no reflashing required).
+- Special thanks to [Florian Huber (`@dragondiver`)](https://fhuber.com/en/blog/kuechen-display-hey-elektra/) for the "Elektra" real-world stress test that pushed v0.6's single-word and compound-rejection work.
+
 ## 0.5.0-alpha
 
 - Zero-PyTorch Pure-ONNX INT8 + Pure-NumPy engine (~150 MB RAM, ~300 MB image instead of ~1.5 GB,

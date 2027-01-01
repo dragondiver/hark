@@ -1,6 +1,6 @@
 name: "Hark Wake Word"
 description: "Type any wake phrase in 8 languages (DE, EN, SV, FR, ES, IT, NL, PL). No recordings, no training."
-version: "0.5.0-alpha"
+version: "0.6.0-alpha"
 # Prebuilt per-architecture images (built by .github/workflows/addon.yml); nothing is built on the device.
 image: "ghcr.io/pioborgelt/{arch}-hark-addon"
 slug: "hark_wakeword"

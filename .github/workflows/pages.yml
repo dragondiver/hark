@@ -44,7 +44,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install onnx .
 
-      - name: Export Hark v0.5 models and WASM runtime
+      - name: Export Hark v0.6 models and WASM runtime
         if: hashFiles('scripts/export_web_demo.py') != ''
         run: python scripts/export_web_demo.py --out demo
 

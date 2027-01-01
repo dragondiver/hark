@@ -29,11 +29,11 @@ from hark.phrases import SUPPORTED_LANGUAGES
 from hark.v5_runtime import (
     RATE,
     V5_DEFAULT_POST_FRAMES,
-    V5_SENSITIVITY_PRESETS,
     V5_WINDOW_SAMPLES,
     _esp48_mel_filterbank_np,
     _hann_periodic_np,
     load_esp_v5_bin,
+    presets_for_manifest,
     resolve_v5_release_dir,
     slaney_mel_filterbank_np,
 )
@@ -136,9 +136,11 @@ def export_models_and_config(
     s2_win = _hann_periodic_np(400)
     s2_mel_fb = slaney_mel_filterbank_np(400, 80, RATE).T.copy()  # (80, 201)
 
+    hark_ver = str(manifest.get("hark_version", "0.6.0"))
+    foil_ver = str(manifest.get("foil_version", manifest.get("stage2", {}).get("foil_version", "v5")))
     cfg = {
-        "version": "v0.5.0-alpha",
-        "engine": "hark-v5-zero-pytorch",
+        "version": f"v{hark_ver}-alpha",
+        "engine": "hark-v6-zero-pytorch" if foil_ver == "v6" else "hark-v5-zero-pytorch",
         "rate": RATE,
         "languages": list(SUPPORTED_LANGUAGES),
         "stage1": {
@@ -163,6 +165,7 @@ def export_models_and_config(
             "post_frames": int(manifest.get("default_post_frames", V5_DEFAULT_POST_FRAMES)),
             "cohort_size": int(manifest.get("cohort_size", 8)),
             "local_agc": bool(manifest.get("local_agc", True)),
+            "foil_version": foil_ver,
             "n_mels": 80,
             "n_fft": 400,
             "hop_length": 160,
@@ -170,7 +173,7 @@ def export_models_and_config(
             "mel_fb": _b64_f32(s2_mel_fb),
             "cooldown_seconds": 1.2,
         },
-        "sensitivity_presets": V5_SENSITIVITY_PRESETS,
+        "sensitivity_presets": presets_for_manifest(manifest),
     }
     (models_dir / "hark_config.json").write_text(json.dumps(cfg, ensure_ascii=False))
 
